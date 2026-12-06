@@ -8,6 +8,7 @@ description = "Trace raster images into scalable vector graphics"
 repository = "https://github.com/CHE3MZ/mktrace"
 
 [dependencies]
+clap = { version = "4", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = [
   "bmp",
   "gif",
