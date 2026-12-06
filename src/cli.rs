@@ -43,6 +43,10 @@ pub struct Cli {
     /// Higher values merge more of the boundary into fewer, smoother curves.
     #[arg(long, value_name = "TOLERANCE")]
     pub simplify: Option<f64>,
+
+    /// Number of colours to quantize to, from 1 to 256.
+    #[arg(long, value_name = "1..=256")]
+    pub colors: Option<usize>,
 }
 
 impl Cli {
@@ -70,18 +74,6 @@ pub enum Preset {
     Photo,
 }
 
-impl Preset {
-    /// Lower case name used in messages.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Bw => "bw",
-            Self::Poster => "poster",
-            Self::Photo => "photo",
-        }
-    }
-}
-
 /// How the traced boundary becomes vector geometry.
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum Mode {
@@ -97,10 +89,6 @@ pub enum CliError {
     /// No input path was supplied on either form.
     #[error("no input image was given")]
     MissingInput,
-
-    /// A preset with no implementation yet.
-    #[error("the {0} preset is not implemented yet")]
-    UnsupportedPreset(&'static str),
 
     /// A failure raised by the tracing library.
     #[error(transparent)]

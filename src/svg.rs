@@ -1,38 +1,53 @@
 //! Serializing traced paths into an SVG document.
 //!
-//! For the first tracer every foreground shape shares one black fill, so the
-//! whole image becomes a single path with the `evenodd` fill rule. That rule
+//! Each layer becomes one path element with the `evenodd` fill rule. That rule
 //! counts nested outlines as holes without needing the contours to point in
-//! opposite directions.
+//! opposite directions, so a colour region with another colour inside it comes
+//! out right.
 
 use std::fmt::Write as _;
 
 use crate::geom::{Cubic, Point};
-use crate::path::{Path, Segment};
+use crate::path::{Layer, Path, Segment};
 
 /// Decimal places kept in path coordinates when the caller does not pick one.
 pub const DEFAULT_PRECISION: u8 = 2;
 
-/// Build a complete SVG document from paths in image space.
+/// Stroke width used to hide the hairline seams between neighbouring layers.
+const SEAM_STROKE: f64 = 0.5;
+
+/// Build a complete SVG document from layers in image space.
 ///
 /// `width` and `height` set the view box, and coordinates are written with
 /// [`DEFAULT_PRECISION`] decimals. Trailing zeros are trimmed.
 #[must_use]
-pub fn document(width: u32, height: u32, paths: &[Path]) -> String {
+pub fn document(width: u32, height: u32, layers: &[Layer]) -> String {
     let mut svg = String::new();
     svg.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\"");
     let _ = write!(
         svg,
         " width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">"
     );
-    let has_content = paths.iter().any(|path| !path.is_empty());
-    if has_content {
-        svg.push_str("<path fill=\"#000000\" fill-rule=\"evenodd\" d=\"");
-        svg.push_str(&path_data(paths, DEFAULT_PRECISION));
+
+    let drawn: Vec<&Layer> = layers.iter().filter(|layer| !layer.is_empty()).collect();
+    let stroke_seams = drawn.len() > 1;
+    for layer in drawn {
+        let color = hex(layer.color);
+        let _ = write!(svg, "<path fill=\"{color}\" fill-rule=\"evenodd\"");
+        if stroke_seams {
+            let _ = write!(svg, " stroke=\"{color}\" stroke-width=\"{SEAM_STROKE}\"");
+        }
+        svg.push_str(" d=\"");
+        svg.push_str(&path_data(&layer.paths, DEFAULT_PRECISION));
         svg.push_str("\"/>");
     }
     svg.push_str("</svg>");
     svg
+}
+
+/// Format a colour as an `#rrggbb` string.
+fn hex(color: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2])
 }
 
 /// Join every path into a single SVG path element body.
@@ -98,7 +113,11 @@ fn number(value: f64, precision: u8) -> String {
 mod tests {
     use super::{document, number};
     use crate::geom::{Cubic, Point};
-    use crate::path::Path;
+    use crate::path::{Layer, Path};
+
+    fn black() -> [u8; 3] {
+        [0, 0, 0]
+    }
 
     fn square() -> Path {
         Path::polyline(&[
@@ -126,9 +145,10 @@ mod tests {
 
     #[test]
     fn a_square_becomes_one_path() {
-        let svg = document(1, 1, &[square()]);
+        let svg = document(1, 1, &[Layer::new(black(), vec![square()])]);
         assert!(svg.contains("viewBox=\"0 0 1 1\""));
         assert!(svg.contains("M0 0L1 0L1 1L0 1Z"));
+        assert!(svg.contains("fill=\"#000000\""));
         assert!(svg.contains("fill-rule=\"evenodd\""));
     }
 
@@ -140,7 +160,20 @@ mod tests {
             Point::new(1.0, 1.0),
             Point::new(0.0, 1.0),
         );
-        let svg = document(1, 1, &[Path::cubics(&[cubic])]);
+        let svg = document(1, 1, &[Layer::new(black(), vec![Path::cubics(&[cubic])])]);
         assert!(svg.contains("M0 0C1 0 1 1 0 1Z"));
+    }
+
+    #[test]
+    fn several_layers_are_stroked_to_hide_seams() {
+        let svg = document(
+            1,
+            1,
+            &[
+                Layer::new(black(), vec![square()]),
+                Layer::new([255, 0, 0], vec![square()]),
+            ],
+        );
+        assert!(svg.contains("stroke-width="));
     }
 }

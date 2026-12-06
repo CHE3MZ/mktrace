@@ -8,11 +8,15 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use cli::{Cli, CliError, Mode, Preset};
-use mktrace::FitMode;
 use mktrace::pipeline::Options;
+use mktrace::{ColorMode, FitMode};
 
 /// Value the binary preset uses for its cutoff.
 const BW_THRESHOLD: u8 = 128;
+
+/// Colour counts chosen by the poster and photo presets.
+const POSTER_COLORS: usize = 8;
+const PHOTO_COLORS: usize = 32;
 
 fn main() -> ExitCode {
     let arguments = Cli::parse();
@@ -32,7 +36,7 @@ fn run(arguments: &Cli) -> Result<(), CliError> {
         .output_path()
         .map_or_else(|| mktrace::output::default_path(input), Path::to_path_buf);
 
-    let options = options_for(arguments)?;
+    let options = options_for(arguments);
     let raster = mktrace::Raster::from_path(input)?;
     let svg = mktrace::to_svg(&raster, &options);
 
@@ -44,12 +48,16 @@ fn run(arguments: &Cli) -> Result<(), CliError> {
 }
 
 /// Turn the command line flags into pipeline options.
-fn options_for(arguments: &Cli) -> Result<Options, CliError> {
+fn options_for(arguments: &Cli) -> Options {
     let mut options = Options::default();
     if let Some(preset) = arguments.preset {
-        match preset {
-            Preset::Bw => options.threshold = BW_THRESHOLD,
-            other => return Err(CliError::UnsupportedPreset(other.name())),
+        options.colors = match preset {
+            Preset::Bw => ColorMode::Monochrome,
+            Preset::Poster => ColorMode::Palette(POSTER_COLORS),
+            Preset::Photo => ColorMode::Palette(PHOTO_COLORS),
+        };
+        if matches!(preset, Preset::Bw) {
+            options.threshold = BW_THRESHOLD;
         }
     }
     if let Some(threshold) = arguments.threshold {
@@ -62,5 +70,8 @@ fn options_for(arguments: &Cli) -> Result<Options, CliError> {
     if let Some(tolerance) = arguments.simplify {
         options.tolerance = tolerance;
     }
-    Ok(options)
+    if let Some(colors) = arguments.colors {
+        options.colors = ColorMode::Palette(colors);
+    }
+    options
 }

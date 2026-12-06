@@ -37,6 +37,8 @@ fn writes_an_explicit_output() {
     let result = run(
         &[
             input.to_str().unwrap(),
+            "--preset",
+            "bw",
             "--output",
             output.to_str().unwrap(),
         ],
@@ -55,7 +57,7 @@ fn writes_an_explicit_output() {
 fn derives_the_output_name_in_the_working_directory() {
     let dir = scratch("default-name");
     let input = asset("base_image_2.png");
-    let result = run(&[input.to_str().unwrap()], &dir);
+    let result = run(&[input.to_str().unwrap(), "--preset", "bw"], &dir);
     assert!(
         result.status.success(),
         "stderr: {}",

@@ -42,6 +42,6 @@ pub use contour::{Contour, trace};
 pub use error::{Error, Result};
 pub use geom::{Cubic, Point};
 pub use mask::Mask;
-pub use path::{Path, Segment};
-pub use pipeline::{FitMode, Options, to_svg};
+pub use path::{Layer, Path, Segment};
+pub use pipeline::{ColorMode, FitMode, Options, to_svg};
 pub use raster::Raster;

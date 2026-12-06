@@ -26,6 +26,29 @@ pub struct Path {
     pub closed: bool,
 }
 
+/// A group of paths that share one fill colour.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layer {
+    /// Fill colour, as 8-bit `RGB`.
+    pub color: [u8; 3],
+    /// Paths drawn with that colour.
+    pub paths: Vec<Path>,
+}
+
+impl Layer {
+    /// Group paths under a fill colour.
+    #[must_use]
+    pub const fn new(color: [u8; 3], paths: Vec<Path>) -> Self {
+        Self { color, paths }
+    }
+
+    /// Whether the layer has any path to draw.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.paths.iter().all(Path::is_empty)
+    }
+}
+
 impl Path {
     /// Build a closed outline from a polygon's points.
     #[must_use]
