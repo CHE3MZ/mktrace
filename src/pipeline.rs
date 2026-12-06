@@ -2,6 +2,7 @@
 
 use crate::binarize::{self, DEFAULT_THRESHOLD};
 use crate::contour;
+use crate::path::Path;
 use crate::raster::Raster;
 use crate::svg;
 
@@ -25,12 +26,16 @@ impl Default for Options {
 /// Trace a raster into an SVG document.
 ///
 /// The current pipeline thresholds the image and traces the foreground
-/// boundary. Colour layers and curve fitting come later.
+/// boundary as straight lines. Colour layers and curve fitting come later.
 #[must_use]
 pub fn to_svg(raster: &Raster, options: &Options) -> String {
     let mask = binarize::binarize(raster, options.threshold);
     let contours = contour::trace(&mask);
-    svg::document(raster.width(), raster.height(), &contours)
+    let paths: Vec<Path> = contours
+        .iter()
+        .map(|outline| Path::polyline(&outline.points))
+        .collect();
+    svg::document(raster.width(), raster.height(), &paths)
 }
 
 #[cfg(test)]
