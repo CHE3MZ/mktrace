@@ -34,6 +34,7 @@ pub mod mask;
 pub mod output;
 pub mod path;
 pub mod pipeline;
+pub mod quantize;
 pub mod raster;
 pub mod svg;
 
