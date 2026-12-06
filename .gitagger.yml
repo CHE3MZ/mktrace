@@ -1,0 +1,19 @@
+scale: patch
+pre: stable
+format: auto
+custom: ""
+remote: origin
+push: true
+force: false
+require_clean: false
+doctor: false
+verbose: false
+message:
+  cmds:
+    - cmd: echo ""
+on:
+  start:
+    - shell: sh
+      os: windows, macos, linux
+      run:
+        - sh scripts/release.sh
