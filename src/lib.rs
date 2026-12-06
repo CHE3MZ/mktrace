@@ -31,6 +31,7 @@ pub mod error;
 pub mod geom;
 pub mod mask;
 pub mod raster;
+pub mod svg;
 
 pub use contour::{Contour, trace};
 pub use error::{Error, Result};
