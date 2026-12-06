@@ -30,6 +30,7 @@ pub mod contour;
 pub mod error;
 pub mod geom;
 pub mod mask;
+pub mod output;
 pub mod pipeline;
 pub mod raster;
 pub mod svg;
