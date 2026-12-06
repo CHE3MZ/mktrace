@@ -42,5 +42,5 @@ pub use error::{Error, Result};
 pub use geom::{Cubic, Point};
 pub use mask::Mask;
 pub use path::{Path, Segment};
-pub use pipeline::{Options, to_svg};
+pub use pipeline::{FitMode, Options, to_svg};
 pub use raster::Raster;

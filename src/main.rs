@@ -7,7 +7,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use cli::{Cli, CliError, Preset};
+use cli::{Cli, CliError, Mode, Preset};
+use mktrace::FitMode;
 use mktrace::pipeline::Options;
 
 /// Value the binary preset uses for its cutoff.
@@ -53,6 +54,13 @@ fn options_for(arguments: &Cli) -> Result<Options, CliError> {
     }
     if let Some(threshold) = arguments.threshold {
         options.threshold = threshold;
+    }
+    options.mode = match arguments.mode {
+        Mode::Pixel => FitMode::Pixel,
+        Mode::Spline => FitMode::Spline,
+    };
+    if let Some(tolerance) = arguments.simplify {
+        options.tolerance = tolerance;
     }
     Ok(options)
 }

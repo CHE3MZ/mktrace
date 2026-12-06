@@ -33,6 +33,16 @@ pub struct Cli {
     /// Luminance cutoff between background and foreground.
     #[arg(long, value_name = "0..=255")]
     pub threshold: Option<u8>,
+
+    /// How the traced boundary becomes geometry.
+    #[arg(long, value_enum, default_value_t = Mode::Spline)]
+    pub mode: Mode,
+
+    /// Smoothing tolerance in pixels for spline mode.
+    ///
+    /// Higher values merge more of the boundary into fewer, smoother curves.
+    #[arg(long, value_name = "TOLERANCE")]
+    pub simplify: Option<f64>,
 }
 
 impl Cli {
@@ -70,6 +80,15 @@ impl Preset {
             Self::Photo => "photo",
         }
     }
+}
+
+/// How the traced boundary becomes vector geometry.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum Mode {
+    /// Keep the pixel boundary as straight lines.
+    Pixel,
+    /// Fit smooth cubic Béziers.
+    Spline,
 }
 
 /// Failures that can happen before or around a trace.

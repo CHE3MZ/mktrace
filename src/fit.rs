@@ -11,6 +11,9 @@ use crate::geom::{Cubic, Point};
 /// Error tolerance, in pixels, used when the caller does not pick one.
 pub const DEFAULT_TOLERANCE: f64 = 2.0;
 
+/// Smallest tolerance accepted, so a tiny value cannot force endless splits.
+const MIN_TOLERANCE: f64 = 1e-3;
+
 /// How many parameter refinements to try before splitting a run.
 const MAX_REFINEMENTS: usize = 4;
 
@@ -24,6 +27,7 @@ pub fn fit_closed(points: &[Point], tolerance: f64) -> Vec<Cubic> {
     if points.len() < 3 {
         return Vec::new();
     }
+    let tolerance = tolerance.max(MIN_TOLERANCE);
     let seam = sharpest_corner(points);
     let ordered = rotate_and_close(points, seam);
     let start_tangent = left_tangent(&ordered);
@@ -46,6 +50,7 @@ pub fn fit_open(points: &[Point], tolerance: f64) -> Vec<Cubic> {
     if points.len() < 2 {
         return Vec::new();
     }
+    let tolerance = tolerance.max(MIN_TOLERANCE);
     let start_tangent = left_tangent(points);
     let end_tangent = right_tangent(points);
     let mut chain = Vec::new();
