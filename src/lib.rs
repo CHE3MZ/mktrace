@@ -1,0 +1,32 @@
+//! Convert raster images into scalable vector graphics.
+//!
+//! mktrace reads a bitmap, finds the shapes inside it, and writes those shapes
+//! as vector paths. The work happens in a few stages that can be used on their
+//! own or run as a single pipeline:
+//!
+//! 1. decode the input into an [`Raster`] buffer,
+//! 2. reduce it to something traceable,
+//! 3. trace contours and fit curves,
+//! 4. serialise the result to an output format.
+//!
+//! The tracing approach follows the published literature rather than any single
+//! closed tool. The relevant references are Peter Selinger's Potrace paper for
+//! the polygon and curve optimisation, Philip Schneider's Graphics Gems curve
+//! fitting for cubic Bézier segments, and Kopf and Lischinski's depixelisation
+//! work for handling low-resolution pixel art.
+//!
+//! # Example
+//!
+//! ```
+//! use mktrace::Raster;
+//!
+//! let pixels = vec![[0, 0, 0, 0]; 4];
+//! let raster = Raster::new(2, 2, pixels).unwrap();
+//! assert_eq!(raster.width(), 2);
+//! ```
+
+pub mod error;
+pub mod raster;
+
+pub use error::{Error, Result};
+pub use raster::Raster;
