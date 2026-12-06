@@ -2,9 +2,7 @@
 
 from pathlib import Path
 
-_SENTENCE_HEADINGS = (
-
-)
+_SENTENCE_HEADINGS = ()
 
 
 def _docs_markdown(readme: str) -> str:
