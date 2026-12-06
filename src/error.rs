@@ -20,7 +20,7 @@ pub enum Error {
     },
 
     /// A pixel buffer did not match the dimensions it was given.
-    #[error("expected {expected} bytes for a {width}x{height} image but got {actual}")]
+    #[error("expected {expected} entries for a {width}x{height} image but got {actual}")]
     InvalidBuffer {
         /// Width used to compute the expected length.
         width: u32,

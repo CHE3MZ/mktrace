@@ -7,12 +7,12 @@
 //! 1. decode the input into an [`Raster`] buffer,
 //! 2. reduce it to something traceable,
 //! 3. trace contours and fit curves,
-//! 4. serialise the result to an output format.
+//! 4. serialize the result to an output format.
 //!
 //! The tracing approach follows the published literature rather than any single
 //! closed tool. The relevant references are Peter Selinger's Potrace paper for
-//! the polygon and curve optimisation, Philip Schneider's Graphics Gems curve
-//! fitting for cubic Bézier segments, and Kopf and Lischinski's depixelisation
+//! the polygon and curve optimization, Philip Schneider's Graphics Gems curve
+//! fitting for cubic Bézier segments, and Kopf and Lischinski's depixelization
 //! work for handling low-resolution pixel art.
 //!
 //! # Example
@@ -25,8 +25,11 @@
 //! assert_eq!(raster.width(), 2);
 //! ```
 
+pub mod binarize;
 pub mod error;
+pub mod mask;
 pub mod raster;
 
 pub use error::{Error, Result};
+pub use mask::Mask;
 pub use raster::Raster;
