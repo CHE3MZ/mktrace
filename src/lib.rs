@@ -30,6 +30,7 @@ pub mod contour;
 pub mod error;
 pub mod geom;
 pub mod mask;
+pub mod pipeline;
 pub mod raster;
 pub mod svg;
 
@@ -37,4 +38,5 @@ pub use contour::{Contour, trace};
 pub use error::{Error, Result};
 pub use geom::Point;
 pub use mask::Mask;
+pub use pipeline::{Options, to_svg};
 pub use raster::Raster;

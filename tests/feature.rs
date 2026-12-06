@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use mktrace::Raster;
+use mktrace::{Raster, pipeline::Options};
 
 /// Absolute path to a file in the shared test asset directory.
 fn asset(name: &str) -> PathBuf {
@@ -21,4 +21,12 @@ fn decodes_a_png_asset() {
         raster.pixel_count(),
         raster.width() as usize * raster.height() as usize
     );
+}
+
+#[test]
+fn traces_line_art_into_a_document() {
+    let raster = Raster::from_path(asset("base_image_1.png")).expect("decode base image");
+    let svg = mktrace::to_svg(&raster, &Options::default());
+    assert!(svg.starts_with("<svg"));
+    assert!(svg.contains("<path"));
 }
