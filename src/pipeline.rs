@@ -72,13 +72,16 @@ fn monochrome_layers(raster: &Raster, options: &Options) -> Vec<Layer> {
         .map(|pixel| 1.0 - f64::from(binarize::luma_over_white(*pixel)) / 255.0)
         .collect();
     let level = 1.0 - f64::from(options.threshold) / 255.0;
-    let paths = field_paths(
+    let paths: Vec<Path> = traced_paths(
         raster.width(),
         raster.height(),
         level,
         |x, y| sample_field(&coverage, raster.width(), raster.height(), x, y),
         options,
-    );
+    )
+    .into_iter()
+    .map(|(path, _)| path)
+    .collect();
     if paths.is_empty() {
         Vec::new()
     } else {
@@ -86,40 +89,64 @@ fn monochrome_layers(raster: &Raster, options: &Options) -> Vec<Layer> {
     }
 }
 
-/// Quantize the image and trace one layer per palette entry.
+/// Quantize the image and trace one layer per palette entry, painted with the
+/// larger regions first so small details stay on top.
 fn palette_layers(raster: &Raster, options: &Options, count: usize) -> Vec<Layer> {
     let quantized = quantize::quantize(raster, count);
     let labels = quantized.labels();
-    let mut layers = Vec::new();
+    let mut layers: Vec<(Layer, f64)> = Vec::new();
     for (index, &color) in quantized.palette().iter().enumerate() {
         let label = u8::try_from(index).unwrap_or(u8::MAX);
-        let paths = field_paths(
+        let traced = traced_paths(
             raster.width(),
             raster.height(),
             0.5,
             |x, y| sample_label(labels, raster.width(), raster.height(), label, x, y),
             options,
         );
-        if !paths.is_empty() {
-            layers.push(Layer::new(color, paths));
+        if traced.is_empty() {
+            continue;
         }
+        let area: f64 = traced.iter().map(|(_, area)| area).sum();
+        let paths = traced.into_iter().map(|(path, _)| path).collect();
+        layers.push((Layer::new(color, paths), area));
     }
-    layers
+    layers.sort_by(|(_, left), (_, right)| right.total_cmp(left));
+    layers.into_iter().map(|(layer, _)| layer).collect()
 }
 
-/// Trace a scalar field and turn each outline into a finished path.
-fn field_paths(
+/// Trace a scalar field into finished paths, each paired with its area in
+/// pixels.
+fn traced_paths(
     width: u32,
     height: u32,
     level: f64,
     sample: impl Fn(i64, i64) -> f64,
     options: &Options,
-) -> Vec<Path> {
+) -> Vec<(Path, f64)> {
     contour::trace_field(width, height, level, sample)
         .iter()
-        .map(|outline| outline_to_path(&outline.points, options))
-        .filter(|path| !path.is_empty())
+        .filter_map(|outline| {
+            let path = outline_to_path(&outline.points, options);
+            if path.is_empty() {
+                None
+            } else {
+                Some((path, outline_area(&outline.points)))
+            }
+        })
         .collect()
+}
+
+/// Area of a closed outline by the shoelace formula.
+fn outline_area(points: &[Point]) -> f64 {
+    let count = points.len();
+    let mut sum = 0.0;
+    for index in 0..count {
+        let current = points[index];
+        let next = points[(index + 1) % count];
+        sum += current.x * next.y - next.x * current.y;
+    }
+    (sum / 2.0).abs()
 }
 
 /// Read a field value at a pixel, treating anything outside as background.
@@ -206,8 +233,13 @@ mod tests {
 
     #[test]
     fn colour_mode_draws_one_layer_per_colour() {
-        let pixels = vec![[0, 0, 0, 255], [255, 255, 255, 255]];
-        let raster = Raster::new(2, 1, pixels).expect("buffer matches 2x1");
+        let mut pixels = vec![[255, 255, 255, 255]; 36];
+        for y in 0..6 {
+            for x in 0..3 {
+                pixels[y * 6 + x] = [0, 0, 0, 255];
+            }
+        }
+        let raster = Raster::new(6, 6, pixels).expect("buffer matches 6x6");
         let svg = to_svg(
             &raster,
             &Options {
@@ -216,5 +248,14 @@ mod tests {
             },
         );
         assert_eq!(svg.matches("<path").count(), 2);
+    }
+
+    #[test]
+    fn a_lone_dark_pixel_is_kept() {
+        let mut pixels = vec![[255, 255, 255, 255]; 25];
+        pixels[12] = [0, 0, 0, 255];
+        let raster = Raster::new(5, 5, pixels).expect("buffer matches 5x5");
+        let svg = to_svg(&raster, &monochrome());
+        assert!(svg.contains("<path"));
     }
 }
