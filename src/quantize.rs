@@ -17,6 +17,9 @@ pub const MAX_COLORS: usize = 256;
 /// Most samples fed to median cut, so large images stay quick.
 const MAX_SAMPLES: usize = 65_536;
 
+/// Lloyd passes run after median cut to settle the palette.
+const LLOYD_ITERATIONS: usize = 6;
+
 /// A palette plus the per-pixel label that maps the image onto it.
 #[derive(Debug, Clone)]
 pub struct Quantized {
@@ -62,7 +65,8 @@ impl Quantized {
 pub fn quantize(raster: &Raster, colors: usize) -> Quantized {
     let samples = sample_pixels(raster);
     let requested = colors.clamp(1, MAX_COLORS);
-    let centroids = median_cut(&samples, requested);
+    let mut centroids = median_cut(&samples, requested);
+    refine(&samples, &mut centroids, LLOYD_ITERATIONS);
 
     let palette: Vec<[u8; 3]> = centroids.iter().map(|lab| oklab_to_srgb(*lab)).collect();
     let labels = assign(raster, &centroids);
@@ -175,13 +179,40 @@ fn assign(raster: &Raster, centroids: &[[f32; 3]]) -> Vec<u8> {
         .iter()
         .map(|pixel| {
             let lab = srgb_to_oklab(composite_over_white(*pixel));
-            nearest(centroids, lab)
+            u8::try_from(nearest_index(centroids, lab)).unwrap_or(u8::MAX)
         })
         .collect()
 }
 
+/// Refine centroids with a few Lloyd passes, each placing a centroid at the
+/// mean of the colours nearest to it.
+#[allow(clippy::cast_precision_loss)]
+fn refine(samples: &[[f32; 3]], centroids: &mut [[f32; 3]], iterations: usize) {
+    for _ in 0..iterations {
+        let mut sums = vec![[0.0_f32; 3]; centroids.len()];
+        let mut counts = vec![0_usize; centroids.len()];
+        for &sample in samples {
+            let index = nearest_index(centroids, sample);
+            for channel in 0..3 {
+                sums[index][channel] += sample[channel];
+            }
+            counts[index] += 1;
+        }
+        for (index, centroid) in centroids.iter_mut().enumerate() {
+            if counts[index] > 0 {
+                let count = counts[index] as f32;
+                *centroid = [
+                    sums[index][0] / count,
+                    sums[index][1] / count,
+                    sums[index][2] / count,
+                ];
+            }
+        }
+    }
+}
+
 /// Index of the centroid closest to `lab`.
-fn nearest(centroids: &[[f32; 3]], lab: [f32; 3]) -> u8 {
+fn nearest_index(centroids: &[[f32; 3]], lab: [f32; 3]) -> usize {
     let mut best = 0;
     let mut best_distance = f32::INFINITY;
     for (index, centroid) in centroids.iter().enumerate() {
@@ -191,7 +222,7 @@ fn nearest(centroids: &[[f32; 3]], lab: [f32; 3]) -> u8 {
             best = index;
         }
     }
-    u8::try_from(best).unwrap_or(u8::MAX)
+    best
 }
 
 /// Squared `OKLab` distance between two colours.
@@ -303,5 +334,37 @@ mod tests {
         let mask = quantized.mask_for(black);
         assert!(mask.get(0, 0));
         assert!(!mask.get(1, 0));
+    }
+
+    #[test]
+    fn refinement_settles_centroids_on_the_clusters() {
+        // Eight blacks and one white. Median cut splits the black mass and
+        // lands a grey in the middle; Lloyd should pull the light entry back
+        // to white.
+        let values = [0_u8, 0, 0, 0, 0, 0, 0, 0, 255];
+        let pixels: Vec<[u8; 4]> = values
+            .iter()
+            .map(|&value| [value, value, value, 255])
+            .collect();
+        let raster = Raster::new(9, 1, pixels).expect("buffer matches 9x1");
+        let quantized = quantize(&raster, 2);
+        let light = quantized
+            .palette()
+            .iter()
+            .any(|c| c.iter().all(|&x| x > 230));
+        let dark = quantized
+            .palette()
+            .iter()
+            .any(|c| c.iter().all(|&x| x < 40));
+        assert!(
+            light,
+            "expected a near white entry, got {:?}",
+            quantized.palette()
+        );
+        assert!(
+            dark,
+            "expected a near black entry, got {:?}",
+            quantized.palette()
+        );
     }
 }
