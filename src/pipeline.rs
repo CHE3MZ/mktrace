@@ -4,7 +4,6 @@ use crate::binarize::{self, DEFAULT_THRESHOLD};
 use crate::contour;
 use crate::fit;
 use crate::geom::Point;
-use crate::mask::Mask;
 use crate::path::{Layer, Path};
 use crate::quantize::{self, DEFAULT_COLORS};
 use crate::raster::Raster;
@@ -64,10 +63,22 @@ pub fn to_svg(raster: &Raster, options: &Options) -> String {
     svg::document(raster.width(), raster.height(), &layers)
 }
 
-/// Trace the dark foreground as one black layer.
+/// Trace the dark foreground as one black layer, using antialiasing to place
+/// the boundary off the pixel grid.
 fn monochrome_layers(raster: &Raster, options: &Options) -> Vec<Layer> {
-    let mask = binarize::binarize(raster, options.threshold);
-    let paths = trace_paths(&mask, options);
+    let coverage: Vec<f64> = raster
+        .pixels()
+        .iter()
+        .map(|pixel| 1.0 - f64::from(binarize::luma_over_white(*pixel)) / 255.0)
+        .collect();
+    let level = 1.0 - f64::from(options.threshold) / 255.0;
+    let paths = field_paths(
+        raster.width(),
+        raster.height(),
+        level,
+        |x, y| sample_field(&coverage, raster.width(), raster.height(), x, y),
+        options,
+    );
     if paths.is_empty() {
         Vec::new()
     } else {
@@ -78,10 +89,17 @@ fn monochrome_layers(raster: &Raster, options: &Options) -> Vec<Layer> {
 /// Quantize the image and trace one layer per palette entry.
 fn palette_layers(raster: &Raster, options: &Options, count: usize) -> Vec<Layer> {
     let quantized = quantize::quantize(raster, count);
+    let labels = quantized.labels();
     let mut layers = Vec::new();
     for (index, &color) in quantized.palette().iter().enumerate() {
         let label = u8::try_from(index).unwrap_or(u8::MAX);
-        let paths = trace_paths(&quantized.mask_for(label), options);
+        let paths = field_paths(
+            raster.width(),
+            raster.height(),
+            0.5,
+            |x, y| sample_label(labels, raster.width(), raster.height(), label, x, y),
+            options,
+        );
         if !paths.is_empty() {
             layers.push(Layer::new(color, paths));
         }
@@ -89,13 +107,48 @@ fn palette_layers(raster: &Raster, options: &Options, count: usize) -> Vec<Layer
     layers
 }
 
-/// Trace a mask and turn each outline into a finished path.
-fn trace_paths(mask: &Mask, options: &Options) -> Vec<Path> {
-    contour::trace(mask)
+/// Trace a scalar field and turn each outline into a finished path.
+fn field_paths(
+    width: u32,
+    height: u32,
+    level: f64,
+    sample: impl Fn(i64, i64) -> f64,
+    options: &Options,
+) -> Vec<Path> {
+    contour::trace_field(width, height, level, sample)
         .iter()
         .map(|outline| outline_to_path(&outline.points, options))
         .filter(|path| !path.is_empty())
         .collect()
+}
+
+/// Read a field value at a pixel, treating anything outside as background.
+fn sample_field(field: &[f64], width: u32, height: u32, x: i64, y: i64) -> f64 {
+    match inside(width, height, x, y) {
+        Some(index) => field[index],
+        None => 0.0,
+    }
+}
+
+/// Membership of one label at a pixel, treating anything outside as background.
+fn sample_label(labels: &[u8], width: u32, height: u32, label: u8, x: i64, y: i64) -> f64 {
+    match inside(width, height, x, y) {
+        Some(index) if labels[index] == label => 1.0,
+        _ => 0.0,
+    }
+}
+
+/// Flat index for a pixel, or nothing when it falls outside the image.
+fn inside(width: u32, height: u32, x: i64, y: i64) -> Option<usize> {
+    if x < 0 || y < 0 {
+        return None;
+    }
+    let x = usize::try_from(x).ok()?;
+    let y = usize::try_from(y).ok()?;
+    if x >= width as usize || y >= height as usize {
+        return None;
+    }
+    Some(y * width as usize + x)
 }
 
 /// Turn one traced outline into a path using the chosen fit mode.

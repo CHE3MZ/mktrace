@@ -174,9 +174,153 @@ fn remove_collinear(points: &mut Vec<Point>) {
     *points = kept;
 }
 
+/// Trace the level set of a scalar field into closed contours.
+///
+/// Samples sit at pixel centres, so a straight boundary lands back on the pixel
+/// grid while corners are chamfered and antialiased edges move to their
+/// sub-pixel crossing. `sample` is asked for values outside the image too, and
+/// should answer with the background value there.
+#[must_use]
+pub fn trace_field(
+    width: u32,
+    height: u32,
+    level: f64,
+    sample: impl Fn(i64, i64) -> f64,
+) -> Vec<Contour> {
+    let width = i64::from(width);
+    let height = i64::from(height);
+    let mut segments: Vec<(Point, Point)> = Vec::new();
+    for cy in -1..height {
+        for cx in -1..width {
+            let corners = [
+                sample(cx, cy),
+                sample(cx + 1, cy),
+                sample(cx + 1, cy + 1),
+                sample(cx, cy + 1),
+            ];
+            collect_cell(&mut segments, cx, cy, corners, level);
+        }
+    }
+    chain_segments(&segments)
+}
+
+/// Emit the segments of one marching-squares cell.
+#[allow(clippy::cast_precision_loss)]
+fn collect_cell(
+    segments: &mut Vec<(Point, Point)>,
+    cx: i64,
+    cy: i64,
+    corners: [f64; 4],
+    level: f64,
+) {
+    let center =
+        |ox: i64, oy: i64| Point::new(cx as f64 + ox as f64 + 0.5, cy as f64 + oy as f64 + 0.5);
+    let (a, b, c, d) = (corners[0], corners[1], corners[2], corners[3]);
+    let (pa, pb, pc, pd) = (center(0, 0), center(1, 0), center(1, 1), center(0, 1));
+
+    let crossings = [
+        crossing(pa, a, pb, b, level),
+        crossing(pb, b, pc, c, level),
+        crossing(pd, d, pc, c, level),
+        crossing(pa, a, pd, d, level),
+    ];
+    let present: Vec<Point> = crossings.into_iter().flatten().collect();
+
+    match present.len() {
+        2 => segments.push((present[0], present[1])),
+        4 => {
+            // A saddle: keep the two on-corners apart, which is the choice
+            // that lets complementary masks share the same boundary.
+            if a > level {
+                segments.push((present[0], present[3]));
+                segments.push((present[1], present[2]));
+            } else {
+                segments.push((present[0], present[1]));
+                segments.push((present[3], present[2]));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Intersection of the segment between two samples with the level, if any.
+fn crossing(from: Point, from_value: f64, to: Point, to_value: f64, level: f64) -> Option<Point> {
+    if (from_value > level) == (to_value > level) {
+        return None;
+    }
+    let denominator = to_value - from_value;
+    if denominator.abs() < f64::EPSILON {
+        return None;
+    }
+    let t = (level - from_value) / denominator;
+    Some(Point::new(
+        from.x + t * (to.x - from.x),
+        from.y + t * (to.y - from.y),
+    ))
+}
+
+/// Join undirected segments into closed contours.
+fn chain_segments(segments: &[(Point, Point)]) -> Vec<Contour> {
+    let mut adjacency: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    for (index, (start, end)) in segments.iter().enumerate() {
+        adjacency.entry(point_key(*start)).or_default().push(index);
+        adjacency.entry(point_key(*end)).or_default().push(index);
+    }
+
+    let mut used = vec![false; segments.len()];
+    let mut contours = Vec::new();
+    for start in 0..segments.len() {
+        if used[start] {
+            continue;
+        }
+        used[start] = true;
+        let (first, second) = segments[start];
+        let mut path = vec![first, second];
+        let mut current = second;
+        let mut closed = false;
+
+        while let Some(&next) = adjacency
+            .get(&point_key(current))
+            .and_then(|list| list.iter().find(|&&index| !used[index]))
+        {
+            used[next] = true;
+            let (from, to) = segments[next];
+            let step = if point_key(from) == point_key(current) {
+                to
+            } else {
+                from
+            };
+            if point_key(step) == point_key(first) {
+                closed = true;
+                break;
+            }
+            path.push(step);
+            current = step;
+        }
+
+        if closed && path.len() >= 3 {
+            remove_collinear(&mut path);
+            if path.len() >= 3 {
+                contours.push(Contour { points: path });
+            }
+        }
+    }
+    contours
+}
+
+/// Rounded key for matching shared crossing points.
+#[allow(clippy::cast_possible_truncation)]
+fn point_key(point: Point) -> (i64, i64) {
+    (
+        (point.x * 1_000_000.0).round() as i64,
+        (point.y * 1_000_000.0).round() as i64,
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::trace;
+    use super::{trace, trace_field};
+    use crate::geom::Point;
     use crate::mask::Mask;
 
     fn mask(width: u32, height: u32, on: &[(u32, u32)]) -> Mask {
@@ -185,6 +329,30 @@ mod tests {
             cells[(y * width + x) as usize] = true;
         }
         Mask::new(width, height, cells).expect("cells match the dimensions")
+    }
+
+    fn sample(field: &[f64], width: u32, height: u32, x: i64, y: i64) -> f64 {
+        if x < 0 || y < 0 {
+            return 0.0;
+        }
+        let (Ok(x), Ok(y)) = (usize::try_from(x), usize::try_from(y)) else {
+            return 0.0;
+        };
+        if x >= width as usize || y >= height as usize {
+            return 0.0;
+        }
+        field[y * width as usize + x]
+    }
+
+    fn area(points: &[Point]) -> f64 {
+        let count = points.len();
+        let mut sum = 0.0;
+        for index in 0..count {
+            let current = points[index];
+            let next = points[(index + 1) % count];
+            sum += current.x * next.y - next.x * current.y;
+        }
+        (sum / 2.0).abs()
     }
 
     #[test]
@@ -230,5 +398,67 @@ mod tests {
         let contours = trace(&mask(3, 1, &row));
         assert_eq!(contours.len(), 1);
         assert_eq!(contours[0].points.len(), 4);
+    }
+
+    #[test]
+    fn field_traces_a_solid_block() {
+        let (width, height) = (4_u32, 4_u32);
+        let mut field = vec![0.0; (width * height) as usize];
+        for index in 0..width * height {
+            let (x, y) = (index % width, index / width);
+            if (1..3).contains(&x) && (1..3).contains(&y) {
+                field[(y * width + x) as usize] = 1.0;
+            }
+        }
+        let contours = trace_field(width, height, 0.5, |x, y| {
+            sample(&field, width, height, x, y)
+        });
+        assert_eq!(contours.len(), 1);
+        let measured = area(&contours[0].points);
+        assert!(measured > 3.0 && measured < 4.1, "area {measured}");
+    }
+
+    #[test]
+    fn field_straight_edges_land_on_the_grid() {
+        let (width, height) = (4_u32, 3_u32);
+        let mut field = vec![0.0; (width * height) as usize];
+        for index in 0..width * height {
+            let (x, y) = (index % width, index / width);
+            if (1..3).contains(&x) {
+                field[(y * width + x) as usize] = 1.0;
+            }
+        }
+        let contours = trace_field(width, height, 0.5, |x, y| {
+            sample(&field, width, height, x, y)
+        });
+        assert_eq!(contours.len(), 1);
+        let min_x = contours[0]
+            .points
+            .iter()
+            .map(|point| point.x)
+            .fold(f64::INFINITY, f64::min);
+        let max_x = contours[0]
+            .points
+            .iter()
+            .map(|point| point.x)
+            .fold(f64::NEG_INFINITY, f64::max);
+        assert!((min_x - 1.0).abs() < 0.01, "min x {min_x}");
+        assert!((max_x - 3.0).abs() < 0.01, "max x {max_x}");
+    }
+
+    #[test]
+    fn field_partial_coverage_moves_off_the_grid() {
+        let field = vec![0.0, 0.25, 1.0];
+        let contours = trace_field(3, 1, 0.5, |x, y| sample(&field, 3, 1, x, y));
+        assert_eq!(contours.len(), 1);
+        let min_x = contours[0]
+            .points
+            .iter()
+            .map(|point| point.x)
+            .fold(f64::INFINITY, f64::min);
+        assert!(
+            (min_x - 11.0 / 6.0).abs() < 0.05,
+            "boundary should sit at about 1.83, got {min_x}"
+        );
     }
 }

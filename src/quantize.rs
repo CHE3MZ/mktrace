@@ -33,6 +33,12 @@ impl Quantized {
         &self.palette
     }
 
+    /// Every pixel label, row-major and top to bottom.
+    #[must_use]
+    pub fn labels(&self) -> &[u8] {
+        &self.labels
+    }
+
     /// The label of one pixel.
     ///
     /// # Panics
