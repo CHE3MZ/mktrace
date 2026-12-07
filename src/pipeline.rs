@@ -7,6 +7,7 @@ use crate::geom::Point;
 use crate::path::{Layer, Path};
 use crate::quantize::{self, DEFAULT_COLORS};
 use crate::raster::Raster;
+use crate::smooth;
 use crate::svg;
 
 /// How the traced boundary is turned into vector geometry.
@@ -182,7 +183,17 @@ fn inside(width: u32, height: u32, x: i64, y: i64) -> Option<usize> {
 fn outline_to_path(points: &[Point], options: &Options) -> Path {
     match options.mode {
         FitMode::Pixel => Path::polyline(points),
-        FitMode::Spline => Path::cubics(&fit::fit_closed(points, options.tolerance)),
+        FitMode::Spline => {
+            // The global smoother pays off on line art, where boundaries are
+            // long and clean. On textured colour art it needs the segmentation
+            // stage first, so palette mode keeps the traced boundary for now.
+            let smoothed = if matches!(options.colors, ColorMode::Monochrome) {
+                smooth::smooth_closed(points)
+            } else {
+                points.to_vec()
+            };
+            Path::cubics(&fit::fit_closed(&smoothed, options.tolerance))
+        }
     }
 }
 
