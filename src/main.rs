@@ -8,8 +8,9 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use cli::{Cli, CliError, Mode, Preset};
+use mktrace::classify::{self, Profile};
 use mktrace::pipeline::Options;
-use mktrace::{ColorMode, FitMode};
+use mktrace::{ColorMode, FitMode, Raster};
 
 /// Value the binary preset uses for its cutoff.
 const BW_THRESHOLD: u8 = 128;
@@ -36,8 +37,8 @@ fn run(arguments: &Cli) -> Result<(), CliError> {
         .output_path()
         .map_or_else(|| mktrace::output::default_path(input), Path::to_path_buf);
 
-    let options = options_for(arguments);
     let raster = mktrace::Raster::from_path(input)?;
+    let options = options_for(arguments, &raster);
     let svg = mktrace::to_svg(&raster, &options);
 
     std::fs::write(&output, svg).map_err(|source| mktrace::Error::WriteOutput {
@@ -48,15 +49,24 @@ fn run(arguments: &Cli) -> Result<(), CliError> {
 }
 
 /// Turn the command line flags into pipeline options.
-fn options_for(arguments: &Cli) -> Options {
+fn options_for(arguments: &Cli, raster: &Raster) -> Options {
     let mut options = Options::default();
     if let Some(preset) = arguments.preset {
-        options.colors = match preset {
+        let resolved = match preset {
+            Preset::Auto => match classify::classify(raster) {
+                Profile::LineArt => Preset::Bw,
+                Profile::FlatColour => Preset::Poster,
+                Profile::Photo => Preset::Photo,
+            },
+            other => other,
+        };
+        options.colors = match resolved {
             Preset::Bw => ColorMode::Monochrome,
             Preset::Poster => ColorMode::Palette(POSTER_COLORS),
             Preset::Photo => ColorMode::Palette(PHOTO_COLORS),
+            Preset::Auto => unreachable!("auto resolves to a concrete preset"),
         };
-        if matches!(preset, Preset::Bw) {
+        if matches!(resolved, Preset::Bw) {
             options.threshold = BW_THRESHOLD;
         }
     }

@@ -72,6 +72,8 @@ pub enum Preset {
     Poster,
     /// Photographic input.
     Photo,
+    /// Inspect the image and pick one of the presets above.
+    Auto,
 }
 
 /// How the traced boundary becomes vector geometry.

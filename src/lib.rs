@@ -26,6 +26,7 @@
 //! ```
 
 pub mod binarize;
+pub mod classify;
 pub mod contour;
 pub mod error;
 pub mod fit;
