@@ -13,9 +13,6 @@ use crate::path::{Layer, Path, Segment};
 /// Decimal places kept in path coordinates when the caller does not pick one.
 pub const DEFAULT_PRECISION: u8 = 2;
 
-/// Stroke width used to hide the hairline seams between neighbouring layers.
-const SEAM_STROKE: f64 = 0.5;
-
 /// Build a complete SVG document from layers in image space.
 ///
 /// `width` and `height` set the view box, and coordinates are written with
@@ -29,15 +26,9 @@ pub fn document(width: u32, height: u32, layers: &[Layer]) -> String {
         " width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">"
     );
 
-    let drawn: Vec<&Layer> = layers.iter().filter(|layer| !layer.is_empty()).collect();
-    let stroke_seams = drawn.len() > 1;
-    for layer in drawn {
+    for layer in layers.iter().filter(|layer| !layer.is_empty()) {
         let color = hex(layer.color);
-        let _ = write!(svg, "<path fill=\"{color}\" fill-rule=\"evenodd\"");
-        if stroke_seams {
-            let _ = write!(svg, " stroke=\"{color}\" stroke-width=\"{SEAM_STROKE}\"");
-        }
-        svg.push_str(" d=\"");
+        let _ = write!(svg, "<path fill=\"{color}\" fill-rule=\"evenodd\" d=\"");
         svg.push_str(&path_data(&layer.paths, DEFAULT_PRECISION));
         svg.push_str("\"/>");
     }
@@ -165,7 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn several_layers_are_stroked_to_hide_seams() {
+    fn layers_are_filled_without_a_stroke() {
         let svg = document(
             1,
             1,
@@ -174,6 +165,8 @@ mod tests {
                 Layer::new([255, 0, 0], vec![square()]),
             ],
         );
-        assert!(svg.contains("stroke-width="));
+        assert!(svg.contains("fill=\"#000000\""));
+        assert!(svg.contains("fill=\"#ff0000\""));
+        assert!(!svg.contains("stroke"));
     }
 }

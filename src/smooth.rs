@@ -95,6 +95,30 @@ pub fn smooth_with(points: &[Point], spacing: f64, corner_cosine: f64) -> Vec<Po
         .collect()
 }
 
+/// Relaxation passes for an open arc.
+const OPEN_EPOCHS: usize = 12;
+
+/// Smooth an open arc while keeping its two ends fixed, so it still meets the
+/// arcs at either junction. A short Laplacian relaxation is enough here because
+/// the arc already follows the pixel boundary.
+#[must_use]
+pub fn smooth_open(points: &[Point]) -> Vec<Point> {
+    let count = points.len();
+    if count < 3 {
+        return points.to_vec();
+    }
+    let mut smoothed = points.to_vec();
+    for _ in 0..OPEN_EPOCHS {
+        let mut next = smoothed.clone();
+        for index in 1..count - 1 {
+            next[index] =
+                (smoothed[index - 1] + smoothed[index] * 2.0 + smoothed[index + 1]) * 0.25;
+        }
+        smoothed = next;
+    }
+    smoothed
+}
+
 /// Hold a node within `limit` pixels of where it started.
 fn clamp_move(original: Point, moved: Point, limit: f64) -> Point {
     let delta = moved - original;

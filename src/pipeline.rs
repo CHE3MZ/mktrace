@@ -7,6 +7,7 @@ use crate::geom::Point;
 use crate::path::{Layer, Path};
 use crate::quantize::{self, DEFAULT_COLORS};
 use crate::raster::Raster;
+use crate::regions;
 use crate::smooth;
 use crate::svg;
 
@@ -90,30 +91,17 @@ fn monochrome_layers(raster: &Raster, options: &Options) -> Vec<Layer> {
     }
 }
 
-/// Quantize the image and trace one layer per palette entry, painted with the
-/// larger regions first so small details stay on top.
+/// Quantize the image and vectorise each colour with shared region boundaries,
+/// painting the larger regions first so small details stay on top.
 fn palette_layers(raster: &Raster, options: &Options, count: usize) -> Vec<Layer> {
     let quantized = quantize::quantize(raster, count);
-    let labels = quantized.labels();
-    let mut layers: Vec<(Layer, f64)> = Vec::new();
-    for (index, &color) in quantized.palette().iter().enumerate() {
-        let label = u8::try_from(index).unwrap_or(u8::MAX);
-        let traced = traced_paths(
-            raster.width(),
-            raster.height(),
-            0.5,
-            |x, y| sample_label(labels, raster.width(), raster.height(), label, x, y),
-            options,
-        );
-        if traced.is_empty() {
-            continue;
-        }
-        let area: f64 = traced.iter().map(|(_, area)| area).sum();
-        let paths = traced.into_iter().map(|(path, _)| path).collect();
-        layers.push((Layer::new(color, paths), area));
-    }
-    layers.sort_by(|(_, left), (_, right)| right.total_cmp(left));
-    layers.into_iter().map(|(layer, _)| layer).collect()
+    regions::vectorize(
+        raster.width(),
+        raster.height(),
+        quantized.labels(),
+        quantized.palette(),
+        options.tolerance,
+    )
 }
 
 /// Trace a scalar field into finished paths, each paired with its area in
@@ -155,14 +143,6 @@ fn sample_field(field: &[f64], width: u32, height: u32, x: i64, y: i64) -> f64 {
     match inside(width, height, x, y) {
         Some(index) => field[index],
         None => 0.0,
-    }
-}
-
-/// Membership of one label at a pixel, treating anything outside as background.
-fn sample_label(labels: &[u8], width: u32, height: u32, label: u8, x: i64, y: i64) -> f64 {
-    match inside(width, height, x, y) {
-        Some(index) if labels[index] == label => 1.0,
-        _ => 0.0,
     }
 }
 
