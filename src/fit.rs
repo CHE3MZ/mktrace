@@ -9,7 +9,7 @@
 use crate::geom::{Cubic, Point};
 
 /// Error tolerance, in pixels, used when the caller does not pick one.
-pub const DEFAULT_TOLERANCE: f64 = 2.0;
+pub const DEFAULT_TOLERANCE: f64 = 0.3;
 
 /// Smallest tolerance accepted, so a tiny value cannot force endless splits.
 const MIN_TOLERANCE: f64 = 1e-3;
@@ -272,11 +272,12 @@ fn generate_bezier(
     };
 
     let chord = start.distance(end);
-    let epsilon = 1e-6 * chord;
-    if alpha_start < epsilon || alpha_end < epsilon {
+    if chord > f64::EPSILON {
         let uniform = chord / 3.0;
-        alpha_start = uniform;
-        alpha_end = uniform;
+        let epsilon = 1e-6 * chord;
+        let limit = chord;
+        alpha_start = clamp_alpha(alpha_start, uniform, epsilon, limit);
+        alpha_end = clamp_alpha(alpha_end, uniform, epsilon, limit);
     }
 
     Cubic::new(
@@ -285,6 +286,17 @@ fn generate_bezier(
         end + end_tangent * alpha_end,
         end,
     )
+}
+
+/// Keep a Bézier handle length sane: reject a non-finite or collapsed value in
+/// favour of the uniform guess, and cap an overshoot so one bad solve cannot
+/// throw a wild loop across the drawing.
+fn clamp_alpha(value: f64, uniform: f64, epsilon: f64, limit: f64) -> f64 {
+    if !value.is_finite() || value < epsilon {
+        uniform
+    } else {
+        value.min(limit)
+    }
 }
 
 /// Worst squared distance from the points to the curve, and where it happens.

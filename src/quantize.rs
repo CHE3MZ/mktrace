@@ -9,7 +9,7 @@ use crate::mask::Mask;
 use crate::raster::Raster;
 
 /// Colours used when the caller does not pick a number.
-pub const DEFAULT_COLORS: usize = 16;
+pub const DEFAULT_COLORS: usize = 96;
 
 /// Largest palette the label type can describe.
 pub const MAX_COLORS: usize = 256;

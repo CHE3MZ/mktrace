@@ -15,6 +15,11 @@ use mktrace::{ColorMode, FitMode, Raster};
 /// Value the binary preset uses for its cutoff.
 const BW_THRESHOLD: u8 = 128;
 
+/// Line art keeps a tight fit. One-pixel strokes fatten into blobs when the
+/// fitter is allowed to wander a whole pixel, so the boundary follows the
+/// trace closely while still turning corners into curves.
+const LINE_ART_TOLERANCE: f64 = 0.05;
+
 /// Colour counts chosen by the poster and photo presets.
 const POSTER_COLORS: usize = 8;
 const PHOTO_COLORS: usize = 32;
@@ -69,9 +74,17 @@ fn options_for(arguments: &Cli, raster: &Raster) -> Options {
         if matches!(resolved, Preset::Bw) {
             options.threshold = BW_THRESHOLD;
         }
+    } else if arguments.colors.is_none() && classify::classify(raster) == Profile::LineArt {
+        // Without a preset, a drawing with very few tones traces far better as
+        // a single foreground layer than as a colour palette.
+        options.colors = ColorMode::Monochrome;
+        options.threshold = BW_THRESHOLD;
     }
     if let Some(threshold) = arguments.threshold {
         options.threshold = threshold;
+    }
+    if options.colors == ColorMode::Monochrome {
+        options.tolerance = LINE_ART_TOLERANCE;
     }
     options.mode = match arguments.mode {
         Mode::Pixel => FitMode::Pixel,

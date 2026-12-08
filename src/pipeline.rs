@@ -2,6 +2,7 @@
 
 use crate::binarize::{self, DEFAULT_THRESHOLD};
 use crate::contour;
+use crate::filter;
 use crate::fit;
 use crate::geom::Point;
 use crate::path::{Layer, Path};
@@ -9,8 +10,18 @@ use crate::quantize::{self, DEFAULT_COLORS};
 use crate::raster::Raster;
 use crate::regions;
 use crate::segment;
-use crate::smooth;
 use crate::svg;
+
+/// Regions smaller than this many pixels are folded into a neighbour. Kept
+/// small so real detail survives; a light median pass already removes the
+/// single-pixel specks that used to need a large cutoff.
+const PALETTE_MIN_REGION: usize = 6;
+
+/// Outlines with fewer points than this keep their pixel boundary.
+const MIN_FIT_POINTS: usize = 8;
+
+/// Outlines with less area than this keep their pixel boundary.
+const MIN_FIT_AREA: f64 = 16.0;
 
 /// How the traced boundary is turned into vector geometry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -94,9 +105,21 @@ fn monochrome_layers(raster: &Raster, options: &Options) -> Vec<Layer> {
 
 /// Quantize the image and vectorise each colour with shared region boundaries,
 /// painting the larger regions first so small details stay on top.
+///
+/// A gentle median pass removes single-pixel speckle before quantizing, then the
+/// labels are smoothed and tiny islands folded into neighbours. The boundaries
+/// are fitted tightly so hatching and fine texture survive instead of melting
+/// into blobs.
 fn palette_layers(raster: &Raster, options: &Options, count: usize) -> Vec<Layer> {
-    let quantized = quantize::quantize(raster, count);
-    let labels = segment::smooth(raster, quantized.labels(), quantized.palette());
+    let denoised = filter::median(raster, filter::DEFAULT_MEDIAN);
+    let quantized = quantize::quantize(&denoised, count);
+    let smoothed = segment::smooth(&denoised, quantized.labels(), quantized.palette());
+    let labels = if quantized.palette().len() > 8 {
+        let merged = segment::merge_thin(raster.width(), raster.height(), &smoothed);
+        segment::tidy(raster.width(), raster.height(), &merged, PALETTE_MIN_REGION)
+    } else {
+        smoothed
+    };
     regions::vectorize(
         raster.width(),
         raster.height(),
@@ -166,15 +189,16 @@ fn outline_to_path(points: &[Point], options: &Options) -> Path {
     match options.mode {
         FitMode::Pixel => Path::polyline(points),
         FitMode::Spline => {
+            // Tiny outlines are holes, dots and specks. Fitting them buys no
+            // smoothness and risks a wild loop, so they keep their exact pixel
+            // boundary; the long outlines still get proper curves.
+            if points.len() < MIN_FIT_POINTS || outline_area(points) < MIN_FIT_AREA {
+                return Path::polyline(points);
+            }
             // The global smoother pays off on line art, where boundaries are
             // long and clean. On textured colour art it needs the segmentation
             // stage first, so palette mode keeps the traced boundary for now.
-            let smoothed = if matches!(options.colors, ColorMode::Monochrome) {
-                smooth::smooth_closed(points)
-            } else {
-                points.to_vec()
-            };
-            Path::cubics(&fit::fit_closed(&smoothed, options.tolerance))
+            Path::cubics(&fit::fit_closed(points, options.tolerance))
         }
     }
 }

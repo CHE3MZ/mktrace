@@ -29,6 +29,7 @@ pub mod binarize;
 pub mod classify;
 pub mod contour;
 pub mod error;
+pub mod filter;
 pub mod fit;
 pub mod geom;
 pub mod mask;

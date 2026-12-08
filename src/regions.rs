@@ -10,7 +10,6 @@ use std::collections::{HashMap, HashSet};
 use crate::fit;
 use crate::geom::{Cubic, Point};
 use crate::path::{Layer, Path};
-use crate::smooth;
 
 /// A lattice corner, in pixel units.
 type Vertex = (i32, i32);
@@ -256,10 +255,9 @@ fn assemble_loop(
         } else {
             (backward, true)
         };
-        let cubics = cache.entry(key.clone()).or_insert_with(|| {
-            let smoothed = smooth::smooth_closed(&to_points(&key));
-            fit::fit_closed(&smoothed, tolerance)
-        });
+        let cubics = cache
+            .entry(key.clone())
+            .or_insert_with(|| fit::fit_closed(&to_points(&key), tolerance));
         let chain = if reversed {
             reverse_chain(cubics)
         } else {
@@ -304,8 +302,7 @@ fn assemble_loop(
 /// Fit one open arc.
 fn fit_arc(arc: &[Vertex], tolerance: f64) -> Vec<Cubic> {
     let points = to_points(arc);
-    let smoothed = smooth::smooth_open(&points);
-    fit::fit_open(&smoothed, tolerance)
+    fit::fit_open(&points, tolerance)
 }
 
 /// Reverse a chain of cubics so it runs the other way.
