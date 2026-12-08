@@ -31,6 +31,6 @@ fn traces_line_art_into_a_document() {
         ..Options::default()
     };
     let svg = mktrace::to_svg(&raster, &options);
-    assert!(svg.starts_with("<svg"));
+    assert!(svg.contains("<svg"));
     assert!(svg.contains("<path"));
 }

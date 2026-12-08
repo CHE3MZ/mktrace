@@ -50,7 +50,8 @@ fn writes_an_explicit_output() {
         String::from_utf8_lossy(&result.stderr)
     );
     let text = fs::read_to_string(&output).expect("read the written svg");
-    assert!(text.starts_with("<svg"));
+    assert!(text.starts_with("<?xml"));
+    assert!(text.contains("<svg"));
 }
 
 #[test]
