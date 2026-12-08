@@ -17,6 +17,16 @@ const MIN_TOLERANCE: f64 = 1e-3;
 /// How many parameter refinements to try before splitting a run.
 const MAX_REFINEMENTS: usize = 4;
 
+/// Points sampled along each curve when testing a merge.
+const MERGE_SAMPLES: usize = 8;
+
+/// Two cubics can only merge when their tangents line up at least this well.
+const MERGE_COSINE: f64 = 0.9;
+
+/// A merged curve may stray at most this fraction of the tolerance from the
+/// pair it replaces, so the merge never drifts past the caller's budget.
+const MERGE_FRACTION: f64 = 0.5;
+
 /// Fit a closed outline into a chain of cubics.
 ///
 /// The chain starts and ends at the same point. When the outline has a clear
@@ -41,7 +51,7 @@ pub fn fit_closed(points: &[Point], tolerance: f64) -> Vec<Cubic> {
         tolerance * tolerance,
         &mut chain,
     );
-    chain
+    merge_chain(&chain, tolerance)
 }
 
 /// Fit an open polyline into a chain of cubics.
@@ -61,7 +71,55 @@ pub fn fit_open(points: &[Point], tolerance: f64) -> Vec<Cubic> {
         tolerance * tolerance,
         &mut chain,
     );
-    chain
+    merge_chain(&chain, tolerance)
+}
+
+/// Fold adjacent cubics together when the join is smooth and one curve covers
+/// both within tolerance. Runs left to right, so a merge can chain onward.
+fn merge_chain(chain: &[Cubic], tolerance: f64) -> Vec<Cubic> {
+    let mut merged: Vec<Cubic> = Vec::new();
+    for &curve in chain {
+        match merged.last() {
+            Some(&previous) => match try_merge(previous, curve, tolerance) {
+                Some(combined) => *merged.last_mut().unwrap() = combined,
+                None => merged.push(curve),
+            },
+            None => merged.push(curve),
+        }
+    }
+    merged
+}
+
+/// Fit one cubic over both curves and keep it when the join is smooth and the
+/// result stays close to the pair.
+fn try_merge(previous: Cubic, next: Cubic, tolerance: f64) -> Option<Cubic> {
+    let join = (previous.end - previous.control2).normalize();
+    let following = (next.control1 - next.start).normalize();
+    if join.dot(following) < MERGE_COSINE {
+        return None;
+    }
+
+    let mut points = sample_curve(&previous);
+    points.extend(sample_curve(&next).into_iter().skip(1));
+    let start_tangent = (previous.control1 - previous.start).normalize();
+    let end_tangent = (next.control2 - next.end).normalize();
+    let parameters = chord_length_parameterize(&points);
+    let curve = generate_bezier(&points, &parameters, start_tangent, end_tangent);
+    let (error, _) = max_error(&points, curve, &parameters);
+    let allowed = tolerance * MERGE_FRACTION;
+    if error < allowed * allowed {
+        Some(curve)
+    } else {
+        None
+    }
+}
+
+/// Points along a curve at even steps, endpoints included.
+#[allow(clippy::cast_precision_loss)]
+fn sample_curve(curve: &Cubic) -> Vec<Point> {
+    (0..=MERGE_SAMPLES)
+        .map(|step| curve.point_at(step as f64 / MERGE_SAMPLES as f64))
+        .collect()
 }
 
 /// Index of the vertex with the sharpest turn.
