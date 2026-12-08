@@ -367,7 +367,7 @@ fn squared_distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// Flatten a pixel onto white using its alpha channel.
-fn composite_over_white(pixel: [u8; 4]) -> [u8; 3] {
+pub(crate) fn composite_over_white(pixel: [u8; 4]) -> [u8; 3] {
     let alpha = u32::from(pixel[3]);
     let blend = |channel: u8| -> u8 {
         let value = u32::from(channel);
@@ -378,7 +378,7 @@ fn composite_over_white(pixel: [u8; 4]) -> [u8; 3] {
 
 /// Convert an `sRGB` colour to `OKLab`.
 #[allow(clippy::many_single_char_names)]
-fn srgb_to_oklab(rgb: [u8; 3]) -> [f32; 3] {
+pub(crate) fn srgb_to_oklab(rgb: [u8; 3]) -> [f32; 3] {
     let r = srgb_to_linear(f32::from(rgb[0]) / 255.0);
     let g = srgb_to_linear(f32::from(rgb[1]) / 255.0);
     let b = srgb_to_linear(f32::from(rgb[2]) / 255.0);

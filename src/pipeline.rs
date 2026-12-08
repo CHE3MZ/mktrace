@@ -8,6 +8,7 @@ use crate::path::{Layer, Path};
 use crate::quantize::{self, DEFAULT_COLORS};
 use crate::raster::Raster;
 use crate::regions;
+use crate::segment;
 use crate::smooth;
 use crate::svg;
 
@@ -95,10 +96,11 @@ fn monochrome_layers(raster: &Raster, options: &Options) -> Vec<Layer> {
 /// painting the larger regions first so small details stay on top.
 fn palette_layers(raster: &Raster, options: &Options, count: usize) -> Vec<Layer> {
     let quantized = quantize::quantize(raster, count);
+    let labels = segment::smooth(raster, quantized.labels(), quantized.palette());
     regions::vectorize(
         raster.width(),
         raster.height(),
-        quantized.labels(),
+        &labels,
         quantized.palette(),
         options.tolerance,
     )

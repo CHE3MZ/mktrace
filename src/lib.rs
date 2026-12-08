@@ -37,6 +37,7 @@ pub mod pipeline;
 pub mod quantize;
 pub mod raster;
 pub mod regions;
+pub mod segment;
 pub mod smooth;
 pub mod svg;
 
