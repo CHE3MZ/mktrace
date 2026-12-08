@@ -20,6 +20,9 @@ const MAX_SAMPLES: usize = 65_536;
 /// Lloyd passes run after median cut to settle the palette.
 const LLOYD_ITERATIONS: usize = 6;
 
+/// Bins per channel in the colour histogram.
+const HISTOGRAM_BINS: usize = 16;
+
 /// A palette plus the per-pixel label that maps the image onto it.
 #[derive(Debug, Clone)]
 pub struct Quantized {
@@ -65,7 +68,7 @@ impl Quantized {
 pub fn quantize(raster: &Raster, colors: usize) -> Quantized {
     let samples = sample_pixels(raster);
     let requested = colors.clamp(1, MAX_COLORS);
-    let mut centroids = median_cut(&samples, requested);
+    let mut centroids = seed(&samples, requested);
     refine(&samples, &mut centroids, LLOYD_ITERATIONS);
 
     let palette: Vec<[u8; 3]> = centroids.iter().map(|lab| oklab_to_srgb(*lab)).collect();
@@ -88,6 +91,136 @@ fn sample_pixels(raster: &Raster) -> Vec<[f32; 3]> {
         .step_by(step)
         .map(|pixel| srgb_to_oklab(composite_over_white(*pixel)))
         .collect()
+}
+
+/// Pick starting centroids. Dominant histogram peaks come first; median cut
+/// fills in when the image has fewer peaks than the requested count.
+fn seed(samples: &[[f32; 3]], count: usize) -> Vec<[f32; 3]> {
+    let peaks = histogram_peaks(samples, count);
+    if peaks.len() >= count {
+        peaks.into_iter().take(count).collect()
+    } else {
+        median_cut(samples, count)
+    }
+}
+
+/// Up to `limit` dominant colours, taken from peaks of a `HISTOGRAM_BINS` cube.
+///
+/// A cell is a peak when no neighbour weighs more, and after a peak is kept its
+/// neighbouring cells are skipped so the next one comes from a different part of
+/// the colour space.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap
+)]
+fn histogram_peaks(samples: &[[f32; 3]], limit: usize) -> Vec<[f32; 3]> {
+    if samples.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let mut low = [f32::INFINITY; 3];
+    let mut high = [f32::NEG_INFINITY; 3];
+    for sample in samples {
+        for channel in 0..3 {
+            low[channel] = low[channel].min(sample[channel]);
+            high[channel] = high[channel].max(sample[channel]);
+        }
+    }
+
+    let bins = HISTOGRAM_BINS;
+    let cells = bins * bins * bins;
+    let mut sum = vec![[0.0_f64; 3]; cells];
+    let mut weight = vec![0_u32; cells];
+    let bin_of = |value: f32, channel: usize| -> usize {
+        let span = high[channel] - low[channel];
+        if span <= f32::EPSILON {
+            0
+        } else {
+            (((value - low[channel]) / span) * (bins - 1) as f32).round() as usize
+        }
+    };
+    for sample in samples {
+        let index =
+            bin_of(sample[0], 0) * bins * bins + bin_of(sample[1], 1) * bins + bin_of(sample[2], 2);
+        weight[index] += 1;
+        for channel in 0..3 {
+            sum[index][channel] += f64::from(sample[channel]);
+        }
+    }
+
+    let mut peaks: Vec<(u32, usize)> = Vec::new();
+    for index in 0..cells {
+        if weight[index] == 0 {
+            continue;
+        }
+        let (bx, by, bz) = unbins(index, bins);
+        let mut is_peak = true;
+        'neighbours: for dx in -1_i32..=1 {
+            for dy in -1_i32..=1 {
+                for dz in -1_i32..=1 {
+                    if dx == 0 && dy == 0 && dz == 0 {
+                        continue;
+                    }
+                    let (nx, ny, nz) = (bx as i32 + dx, by as i32 + dy, bz as i32 + dz);
+                    if nx < 0
+                        || ny < 0
+                        || nz < 0
+                        || nx >= bins as i32
+                        || ny >= bins as i32
+                        || nz >= bins as i32
+                    {
+                        continue;
+                    }
+                    let neighbour = nx as usize * bins * bins + ny as usize * bins + nz as usize;
+                    if weight[neighbour] > weight[index]
+                        || (weight[neighbour] == weight[index] && neighbour < index)
+                    {
+                        is_peak = false;
+                        break 'neighbours;
+                    }
+                }
+            }
+        }
+        if is_peak {
+            peaks.push((weight[index], index));
+        }
+    }
+    peaks.sort_by_key(|&(weight, _)| std::cmp::Reverse(weight));
+    peaks.dedup_by_key(|(_, index)| *index);
+
+    let mut kept: Vec<usize> = Vec::new();
+    for (_, index) in peaks {
+        if kept.len() >= limit {
+            break;
+        }
+        let (bx, by, bz) = unbins(index, bins);
+        let crowded = kept.iter().any(|&other| {
+            let (ox, oy, oz) = unbins(other, bins);
+            (bx as i32 - ox as i32).abs() <= 1
+                && (by as i32 - oy as i32).abs() <= 1
+                && (bz as i32 - oz as i32).abs() <= 1
+        });
+        if !crowded {
+            kept.push(index);
+        }
+    }
+
+    kept.iter()
+        .map(|&index| {
+            let count = f64::from(weight[index]);
+            [
+                (sum[index][0] / count) as f32,
+                (sum[index][1] / count) as f32,
+                (sum[index][2] / count) as f32,
+            ]
+        })
+        .collect()
+}
+
+/// Split a cube index back into its three bin coordinates.
+fn unbins(index: usize, bins: usize) -> (usize, usize, usize) {
+    (index / (bins * bins), (index / bins) % bins, index % bins)
 }
 
 /// Split the colour box with the widest range until `count` boxes remain.
